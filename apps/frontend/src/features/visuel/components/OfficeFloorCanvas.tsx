@@ -57,6 +57,23 @@ function isRoomBookable(room: ApiOfficeRoom): boolean {
     return room.isBookable && !room.isPhonebox;
 }
 
+function getPolygonArea(points: ApiOfficeRoom["config"]["points"]): number {
+    let area = 0;
+    for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+        area += (points[j].x + points[i].x) * (points[j].y - points[i].y);
+    }
+    return Math.abs(area / 2);
+}
+
+// Rooms are drawn with opaque fills, so a room nested inside another one (e.g. a phonebox
+// inside an open space) must be drawn after it, otherwise it gets hidden.
+function sortRoomsForDrawing(rooms: ApiOfficeRoom[]): ApiOfficeRoom[] {
+    return rooms
+        .map((room) => ({ room, area: getPolygonArea(room.config.points) }))
+        .sort((a, b) => b.area - a.area)
+        .map(({ room }) => room);
+}
+
 function getRoomAtPoint(
     rooms: ApiOfficeRoom[],
     point: { x: number; y: number },
@@ -91,6 +108,8 @@ export default function OfficeFloorCanvas(props: {
     const canvasHeight = useMemo(() => {
         return Math.floor(canvasWidth / ASPECT_RATIO);
     }, [canvasWidth]);
+
+    const roomsInDrawOrder = useMemo(() => sortRoomsForDrawing(props.rooms), [props.rooms]);
 
     const [hoveredRoomId, setHoveredRoomId] = useState<number | null>(null);
     const [hoveredPoint, setHoveredPoint] = useState<{ x: number; y: number } | null>(null);
@@ -201,7 +220,7 @@ export default function OfficeFloorCanvas(props: {
         ctx.fillStyle = "rgba(0,0,0,0)";
         ctx.fillRect(0, 0, canvasWidth, canvasHeight);
 
-        for (const room of props.rooms) {
+        for (const room of roomsInDrawOrder) {
             const polygon = room.config.points.map((p) => getCanvasCoordinates(p, canvas));
             if (polygon.length < 3) continue;
 
@@ -257,8 +276,8 @@ export default function OfficeFloorCanvas(props: {
         canvasWidth,
         hoveredRoomId,
         props.highlightedRoomIds,
-        props.rooms,
         reservedRoomIds,
+        roomsInDrawOrder,
     ]);
 
     return (
@@ -293,7 +312,7 @@ export default function OfficeFloorCanvas(props: {
                     const x = (event.clientX - rect.left) * scaleX;
                     const y = (event.clientY - rect.top) * scaleY;
 
-                    const hovered = getRoomAtPoint(props.rooms, { x, y }, canvas);
+                    const hovered = getRoomAtPoint(roomsInDrawOrder, { x, y }, canvas);
                     setHoveredRoomId(hovered?.id ?? null);
                     setHoveredPoint(hovered ? { x, y } : null);
                     canvas.style.cursor =
@@ -317,7 +336,7 @@ export default function OfficeFloorCanvas(props: {
                     const x = (event.clientX - rect.left) * scaleX;
                     const y = (event.clientY - rect.top) * scaleY;
 
-                    const clicked = getRoomAtPoint(props.rooms, { x, y }, canvas);
+                    const clicked = getRoomAtPoint(roomsInDrawOrder, { x, y }, canvas);
                     if (!clicked) return;
                     if (!isRoomBookable(clicked)) return;
                     props.onRoomClick(clicked);
