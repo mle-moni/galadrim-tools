@@ -6,17 +6,28 @@ import { queryKeys } from "./query-keys";
 
 const PAGE_SIZE = 100;
 
+// Adomin lists are paginated: fetch every page, otherwise rows past the first page
+// (e.g. recently created rooms, which have the highest ids) are silently dropped.
 async function fetchAdominModel<TModel>(model: string): Promise<TModel[]> {
-    const res = await fetchBackendJson<{ data: TModel[] }, unknown>(
-        `/adomin/api/models/crud/${model}?pageIndex=1&pageSize=${PAGE_SIZE}`,
-        "GET",
-    );
+    const rows: TModel[] = [];
 
-    if (!res.ok) {
-        throw new Error(`Impossible de récupérer ${model}`);
+    for (let pageIndex = 1; ; pageIndex++) {
+        const res = await fetchBackendJson<
+            { data: TModel[]; meta?: { lastPage?: number } },
+            unknown
+        >(`/adomin/api/models/crud/${model}?pageIndex=${pageIndex}&pageSize=${PAGE_SIZE}`, "GET");
+
+        if (!res.ok) {
+            throw new Error(`Impossible de récupérer ${model}`);
+        }
+
+        rows.push(...res.json.data);
+
+        const lastPage = res.json.meta?.lastPage ?? pageIndex;
+        if (pageIndex >= lastPage || res.json.data.length < PAGE_SIZE) break;
     }
 
-    return res.json.data;
+    return rows;
 }
 
 export function officesQueryOptions() {
